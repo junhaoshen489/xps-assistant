@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>XPS 谱图助手</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173837;background:#f2f5f1;font:16px/1.65 system-ui,"Microsoft Yahei",sans-serif}header,main{max-width:1240px;margin:auto;padding:20px clamp(16px,4vw,48px)}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #c5d1cb}header b{font:700 20px monospace;background:#164d48;color:white;border-radius:7px;padding:6px 9px}h1{font-size:23px;margin:0}h2{font-size:17px;margin:0}main{display:grid;grid-template-columns:1.15fr 1fr;gap:18px}section{background:white;border:1px solid #cdd8d2;border-radius:14px;padding:22px;min-width:0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.stage{margin:20px 0 0;display:grid;place-items:center;min-height:310px;border:1px dashed #97b2a7;border-radius:8px;background:#f8faf7}.stage img{max-width:100%;max-height:65vh}.stage span,small{color:#526d65}.status{grid-column:1/-1}button,.pick{border:1px solid #96afa4;border-radius:7px;padding:7px 14px;background:white;color:#164d48;font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}textarea{width:100%;margin:14px 0 6px;padding:12px;border:1px solid #a7bab1;border-radius:8px;font:inherit;resize:vertical}form button{background:#17544c;color:white}#log{margin-top:12px;max-height:48vh;overflow:auto}.msg{padding:10px 12px;border-left:3px solid #79a697;background:#f5f8f5;white-space:pre-wrap;overflow-wrap:anywhere}.msg b{display:block;font-size:13px;color:#526d65}.help{white-space:pre-wrap;overflow-wrap:anywhere}.file{overflow-wrap:anywhere}button:focus-visible,textarea:focus-visible,.pick:focus-within{outline:3px solid #e1a54d}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}@media(max-width:760px){main{grid-template-columns:1fr}.stage{min-height:180px}section{padding:16px}}
+</style><header><b>XPS</b><h1>谱图分析助手</h1></header><main>
+<section class="status"><div class="row"><div><h2>本机推理服务</h2><small>Ollama · qwen2.5vl:3b · 127.0.0.1:11434</small></div><button id="connect">连接本机</button></div><div id="state" role="status">请先连接已启动的 Ollama。</div></section>
+<section><div class="row"><h2>谱图预览</h2><label class="pick">选择图片<input id="file" type="file" accept="image/png,image/jpeg,image/webp"></label></div><div class="stage"><span id="hint">选择一张 PNG、JPEG 或 WebP 谱图</span><img id="preview" hidden alt="本次分析的谱图"></div><small class="file" id="name"></small></section>
+<section><h2>读图对话</h2><div id="log" role="log"></div><form><label for="question">关于这张图，你想了解什么？</label><textarea id="question" rows="3" maxlength="2000" placeholder="例如：横轴从左到右如何变化？请指出两个刻度作为依据。"></textarea><div class="row"><small id="progress" role="status"></small><button id="send" disabled>发送问题</button></div></form></section></main>
+<script>
+const el = id => document.getElementById(id);
+const api = 'http://127.0.0.1:11434/api/';
+const model = 'qwen2.5vl:3b';
+let ready = false, busy = false, picture = '', history = [], revision = 0;
+function controls(){
+  el('file').disabled = busy;
+  el('connect').disabled = busy;
+  el('send').disabled = busy || !ready || !picture || !el('question').value.trim();
+}
+async function call(path, options={}){
+  let response;
+  try {response = await fetch(api+path,{...options,signal:AbortSignal.timeout(path==='tags'?10000:300000)});}
+  catch(e){throw new Error(e.name==='TimeoutError'?'等待本机服务超时，请检查 Ollama 后重试。':'连接失败。请检查 Ollama 服务、OLLAMA_ORIGINS 以及浏览器的本地网络访问权限。');}
+  if(!response.ok){const detail=await response.text();throw new Error('Ollama '+response.status+' '+detail.slice(0,400));}
+  return response.json();
+}
+el('connect').onclick = async ()=>{
+  busy=true;ready=false;controls();el('state').textContent='正在检查本机模型…';
+  try{const data=await call('tags');ready=data.models.some(m=>m.name===model);
+    el('state').textContent=ready?'已连接，可以选择谱图并提问。':'服务已连接，请先运行 ollama pull '+model;
+  }catch(e){el('state').textContent=e.message;}finally{busy=false;controls();}
+};
+el('file').onchange = async ()=>{
+  const file=el('file').files[0];if(!file)return;
+  const current=++revision;
+  try{
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12*1024*1024)throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。');
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('读取图片失败'));reader.readAsDataURL(file);});
+    const img=new Image();img.src=data;await img.decode();if(current!==revision)return;
+    picture=data.split(',')[1];history=[];el('log').replaceChildren();el('preview').src=data;el('preview').hidden=false;el('hint').hidden=true;el('name').textContent=file.name;el('question').value='';el('progress').textContent='';
+  }catch(e){if(current===revision)el('progress').textContent=e.message;}finally{controls();}
+};
+function message(role,content){const p=document.createElement('p');p.className='msg';const label=document.createElement('b');label.textContent=role==='user'?'你':'谱图助手';p.append(label,document.createTextNode(content));el('log').append(p);el('log').scrollTop=el('log').scrollHeight;}
+el('question').oninput=controls;
+document.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();if(el('send').disabled)return;
+  const question=el('question').value.trim();busy=true;controls();el('question').readOnly=true;el('progress').textContent='模型正在本机读图…';
+  try{
+    const system={role:'system',content:'用中文根据当前谱图回答，区分可见事实与推断。无法辨认就说明，不编造峰面积、化学态或拟合结果。'};
+    const user={role:'user',content:question};
+    const payload={model,stream:false,messages:[system,...history.slice(-6),{...user,images:[picture]}]};
+    const result=await call('chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const answer=result.message?.content?.trim();if(!answer)throw new Error('模型返回空回答，请重试。');
+    history.push(user,{role:'assistant',content:answer});message('user',question);message('assistant',answer);el('question').value='';el('progress').textContent='';
+  }catch(e){el('progress').textContent=e.message;}finally{busy=false;el('question').readOnly=false;controls();}
+};
+</script></html>
