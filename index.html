@@ -7,8 +7,10 @@
 <section><h2>读图对话</h2><div id="log" role="log"></div><form><label for="question">关于这张图，你想了解什么？</label><textarea id="question" rows="3" maxlength="2000" placeholder="例如：横轴从左到右如何变化？请指出两个刻度作为依据。"></textarea><div class="row"><small id="progress" role="status"></small><button id="send" disabled>发送问题</button></div></form></section></main>
 <script>
 const el = id => document.getElementById(id);
-const remote = new URLSearchParams(location.search).get('server');
-const validRemote = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(remote || '');
+const gateway = 'https://urethane-doodle-nugget.ngrok-free.dev';
+const query = new URLSearchParams(location.search);
+const remote = query.get('mode') === 'local' ? '' : (query.get('server') || gateway);
+const validRemote = remote === gateway || /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(remote || '');
 const api = remote ? remote + '/api/' : 'http://127.0.0.1:11434/api/';
 if(remote){
   el('service').textContent='远程推理服务';
@@ -34,6 +36,7 @@ function controls(){
 async function call(path, options={}){
   if(remote && !validRemote)throw new Error('请使用管理员提供的完整邀请链接。');
   if(remote)options.headers={...options.headers,Authorization:'Bearer '+el('code').value.trim()};
+  if(remote === gateway)options.headers['ngrok-skip-browser-warning']='1';
   let response;
   try {response = await fetch(api+path,{...options,signal:AbortSignal.timeout(path==='tags'?10000:300000)});}
   catch(e){throw new Error(e.name==='TimeoutError'?'等待本机服务超时，请检查 Ollama 后重试。':(remote?'远程连接失败，请确认主机在线并使用最新邀请链接。':'连接失败。请检查 Ollama 服务、OLLAMA_ORIGINS 以及浏览器的本地网络访问权限。'));}

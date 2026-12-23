@@ -4,6 +4,7 @@ import base64
 import json
 import re
 import secrets
+import sys
 import shutil
 import subprocess
 from contextlib import asynccontextmanager, suppress
@@ -82,7 +83,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[PAGES], allow_methods=["GET", "POST"],
-                   allow_headers=["Authorization", "Content-Type"])
+                   allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"])
 
 
 def owner(request):
@@ -153,11 +154,12 @@ async def status(job_id: str, request: Request):
 
 
 if __name__ == "__main__":
-    if not shutil.which("cloudflared"):
+    use_cloudflare = "--cloudflare" in sys.argv[1:]
+    if use_cloudflare and not shutil.which("cloudflared"):
         raise SystemExit("Install cloudflared first: winget install --id Cloudflare.cloudflared -e")
     for number in range(1, 5):
         key = secrets.token_urlsafe(24)
         users[key] = number
         print(f"User {number} access code: {key}", flush=True)
-    app.state.open_tunnel = True
+    app.state.open_tunnel = use_cloudflare
     uvicorn.run(app, host="127.0.0.1", port=8765, access_log=False, limit_concurrency=16)
