@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import shutil
+import subprocess
 from contextlib import asynccontextmanager, suppress
 from urllib.parse import quote
 
@@ -43,21 +44,22 @@ async def worker(client):
 
 
 async def tunnel():
-    proc = await asyncio.create_subprocess_exec(
-        "cloudflared", "tunnel", "--url", "http://127.0.0.1:8765",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    proc = subprocess.Popen(
+        ["cloudflared", "tunnel", "--url", "http://127.0.0.1:8765"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        async for line in proc.stdout:
+        while line := await asyncio.to_thread(proc.stdout.readline):
             match = re.search(rb"https://[a-z0-9-]+\.trycloudflare\.com", line)
             if match:
                 print("Share this page:", PAGES + "/xps-assistant/?server=" +
                       quote(match[0].decode(), safe=""), flush=True)
         print("Tunnel closed. Restart the gateway to reconnect.", flush=True)
     finally:
-        if proc.returncode is None:
+        if proc.poll() is None:
             with suppress(ProcessLookupError):
                 proc.terminate()
-            await proc.wait()
+            await asyncio.to_thread(proc.wait)
+        proc.stdout.close()
 
 
 @asynccontextmanager
