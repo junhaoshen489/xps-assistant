@@ -44,16 +44,19 @@ async def worker(client):
 
 
 async def tunnel():
+    print("Connecting to Cloudflare Quick Tunnel...", flush=True)
     proc = subprocess.Popen(
         ["cloudflared", "tunnel", "--url", "http://127.0.0.1:8765"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         while line := await asyncio.to_thread(proc.stdout.readline):
+            print("[cloudflared]", line.decode("utf-8", errors="backslashreplace").rstrip().encode("ascii", errors="backslashreplace").decode("ascii"), flush=True)
             match = re.search(rb"https://[a-z0-9-]+\.trycloudflare\.com", line)
             if match:
                 print("Share this page:", PAGES + "/xps-assistant/?server=" +
                       quote(match[0].decode(), safe=""), flush=True)
-        print("Tunnel closed. Restart the gateway to reconnect.", flush=True)
+        code = await asyncio.to_thread(proc.wait)
+        print(f"Tunnel closed (exit {code}). Check the cloudflared messages above.", flush=True)
     finally:
         if proc.poll() is None:
             with suppress(ProcessLookupError):
